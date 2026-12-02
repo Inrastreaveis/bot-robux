@@ -1,6 +1,7 @@
 """Backup consistente do SQLite e transcrições para um repositório PRIVADO no GitHub."""
 import asyncio
 import base64
+from contextlib import closing
 import io
 import json
 import logging
@@ -45,8 +46,8 @@ def _make_archive():
     data = io.BytesIO()
     with tempfile.TemporaryDirectory() as folder:
         snapshot_path = Path(folder) / "database.db"
-        with sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True, timeout=30) as source:
-            with sqlite3.connect(str(snapshot_path), timeout=30) as destination:
+        with closing(sqlite3.connect(DATABASE.as_uri() + "?mode=ro", uri=True, timeout=30)) as source:
+            with closing(sqlite3.connect(str(snapshot_path), timeout=30)) as destination:
                 source.backup(destination)
         with zipfile.ZipFile(data, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
             bundle.write(snapshot_path, "database.db")

@@ -394,6 +394,15 @@ class ConfigBotView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=300)
 
+    @discord.ui.button(label="Criar painel de compradores", emoji="🏆", style=discord.ButtonStyle.primary, row=4)
+    async def painel_ranking(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not somente_admin(interaction):
+            return await interaction.response.send_message("Apenas administradores podem publicar o painel.", ephemeral=True)
+        ranking = interaction.client.get_cog("Ranking")
+        if ranking is None:
+            return await interaction.response.send_message("O módulo de ranking está indisponível.", ephemeral=True)
+        await ranking.publicar(interaction)
+
     @discord.ui.button(label="Editar preços da calculadora", emoji="💰", style=discord.ButtonStyle.primary, row=0)
     async def editar_precos(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.send_message(

@@ -41,6 +41,17 @@ async def criar_banco():
         )
         """)
 
+        colunas = await db.execute("PRAGMA table_info(vendas)")
+        if "metodo_compra" not in {c[1] for c in await colunas.fetchall()}:
+            await db.execute("ALTER TABLE vendas ADD COLUMN metodo_compra TEXT")
+
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS paineis_ranking (
+                canal_id INTEGER PRIMARY KEY, mensagem_id INTEGER NOT NULL
+            )
+        """)
+        await db.execute("CREATE INDEX IF NOT EXISTS vendas_por_mes ON vendas(substr(data, 4, 7), user_id)")
+
         # TICKETS
         await db.execute("""
         CREATE TABLE IF NOT EXISTS tickets (
@@ -162,7 +173,7 @@ async def adicionar_cliente(db, user_id: int, nome: str):
         """,
         (user_id, nome)
     )
-    await db.commit()
+
 
 
 async def atualizar_cliente(db, user_id, valor, robux, data):
@@ -185,7 +196,7 @@ async def atualizar_cliente(db, user_id, valor, robux, data):
             user_id
         )
     )
-    await db.commit()
+
 
 
 async def buscar_cliente(db, user_id):
@@ -212,7 +223,8 @@ async def registrar_venda(
     robux,
     pagamento,
     data,
-    observacao=None
+    observacao=None,
+    metodo_compra=None
 ):
     cursor = await db.execute(
         """
@@ -223,9 +235,10 @@ async def registrar_venda(
             robux,
             pagamento,
             observacao,
-            data
+            data,
+            metodo_compra
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             user_id,
@@ -234,11 +247,12 @@ async def registrar_venda(
             robux,
             pagamento,
             observacao,
-            data
+            data,
+            metodo_compra
         )
     )
 
-    await db.commit()
+
 
     return cursor.lastrowid
 
@@ -349,7 +363,7 @@ async def adicionar_staff(db, user_id: int, nome: str):
         """,
         (user_id, nome)
     )
-    await db.commit()
+
 
 
 async def atualizar_staff(db, user_id, valor, robux):
@@ -364,7 +378,7 @@ async def atualizar_staff(db, user_id, valor, robux):
         """,
         (robux, valor, user_id)
     )
-    await db.commit()
+
 
 
 async def obter_ranking_staff(db):
@@ -614,4 +628,4 @@ async def atualizar_ticket_venda(
         canal_id
     ))
     
-    await db.commit()
+

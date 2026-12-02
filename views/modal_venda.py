@@ -1,4 +1,6 @@
+import math
 import traceback
+from utils.permissions import is_staff
 from datetime import datetime
 
 import discord
@@ -14,6 +16,7 @@ from database.database import (
     atualizar_staff,
     atualizar_ticket_venda
 )
+from database.ranking import agora_loja
 from database.vip import obter_usos
 
 class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
@@ -58,6 +61,8 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
 
         try:
 
+            if not await is_staff(interaction):
+                return await interaction.followup.send("Apenas a equipe pode registrar vendas.", ephemeral=True)
             cliente_id = int(interaction.channel.topic)
 
             robux = int(self.robux.value)
@@ -66,10 +71,17 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
                 self.valor.value.replace(",", ".")
             )
 
-            data = datetime.now().strftime("%d/%m/%Y %H:%M")
+            data = agora_loja().strftime("%d/%m/%Y %H:%M")
 
             db = await get_db()
 
+            if robux <= 0 or not math.isfinite(valor) or valor < 0:
+                return await interaction.followup.send("Confira a quantidade de Robux e o valor pago.", ephemeral=True)
+            await db.execute("BEGIN IMMEDIATE")
+            cursor = await db.execute("SELECT metodo_compra, status FROM tickets WHERE canal_id = ?", (interaction.channel.id,))
+            ticket = await cursor.fetchone()
+            if ticket and ticket[1] == "finalizado":
+                return await interaction.followup.send("Esta venda já foi registrada.", ephemeral=True)
             await adicionar_cliente(
                 db,
                 cliente_id,
@@ -84,7 +96,8 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
                 robux,
                 self.pagamento.value,
                 data,
-                self.observacao.value
+                self.observacao.value,
+                metodo_compra=ticket[0] if ticket else "Outro"
             )
 
             await atualizar_cliente(
@@ -116,6 +129,7 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
                 valor=valor
             )
 
+            await db.commit()
             cliente = interaction.guild.get_member(cliente_id)
             usos_vip = await obter_usos(cliente_id)
 
@@ -127,7 +141,10 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
             resultado_cliente = await cursor.fetchone()
             total_robux = int(resultado_cliente[0] or 0) if resultado_cliente else 0
 
-            if cliente:
+            aviso_cargo = None
+            try:
+                if cliente is None:
+                    cliente = await interaction.guild.fetch_member(cliente_id)
                 # Remove o cargo de futuro cliente, quando configurado.
                 cargo_futuro = interaction.guild.get_role(FUTURO_CLIENTE_ROLE)
                 if cargo_futuro and cargo_futuro in cliente.roles:
@@ -141,6 +158,8 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
                 for minimo_robux, cargo_id in RANK_ROLES:
                     if total_robux >= minimo_robux:
                         cargo_rank_escolhido = interaction.guild.get_role(cargo_id)
+                        if cargo_rank_escolhido is None:
+                            raise LookupError("Cargo de rank não encontrado no servidor.")
                         break
 
                 # Remove todos os cargos de progressão, exceto o correto.
@@ -169,6 +188,9 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
                         cargo_rank_escolhido,
                         reason=f"Rank automático por {total_robux} Robux comprados"
                     )
+
+            except (discord.HTTPException, LookupError):
+                aviso_cargo = "Venda salva. Confira o membro, o cargo de rank e a permissão Gerenciar cargos do bot."
 
             embed = discord.Embed(
                 title="✅ Venda Registrada",
@@ -219,6 +241,9 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
                     value=self.observacao.value,
                     inline=False
                 )
+
+            if aviso_cargo:
+                embed.add_field(name="Atualização de cargo", value=aviso_cargo, inline=False)
 
             embed.set_footer(
                 text=f"Registrado por {interaction.user.display_name}"
