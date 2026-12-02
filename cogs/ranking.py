@@ -29,7 +29,7 @@ async def montar_ranking(mes):
         embed.description = "\n\n".join(linhas)
     else:
         embed.description = "Nenhuma compra registrada neste mês."
-    embed.set_footer(text="Top 10 por valor gasto • Horário de Cuiabá")
+    embed.set_footer(text="Top 10 por valor gasto")
     return embed
 
 
