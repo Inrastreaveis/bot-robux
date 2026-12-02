@@ -5,7 +5,8 @@ import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
-from database.database import DATABASE, criar_banco
+from database.database import criar_banco
+from utils.github_backup import github_backup_loop, restaurar_se_necessario
 
 load_dotenv()
 
@@ -27,12 +28,10 @@ class LojaBot(commands.Bot):
         )
 
     async def setup_hook(self):
-        print("📦 Criando banco...")
-        if not DATABASE.is_file() or DATABASE.stat().st_size == 0:
-            raise RuntimeError("Restaure database.db do último backup ao lado de main.py antes de iniciar o bot.")
+        print("📦 Preparando banco...")
+        await asyncio.to_thread(restaurar_se_necessario)
         await criar_banco()
 
-        from utils.github_backup import github_backup_loop
         self.backup_task = asyncio.create_task(github_backup_loop(self))
 
         print("📦 Carregando Cogs...")

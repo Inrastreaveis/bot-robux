@@ -39,6 +39,54 @@ def _http_json(url, token, method="GET", payload=None):
         return json.load(resp)
 
 
+def restaurar_se_necessario():
+    """Recupera o último snapshot antes de iniciar as migrações e os envios."""
+    if DATABASE.is_file() and DATABASE.stat().st_size:
+        return
+    token = os.getenv("GITHUB_BACKUP_TOKEN", "").strip()
+    repo = os.getenv("GITHUB_BACKUP_REPO", "").strip()
+    branch = os.getenv("GITHUB_BACKUP_BRANCH", "main").strip() or "main"
+    if not token or repo.count("/") != 1 or not all(repo.split("/")):
+        raise RuntimeError("Banco ausente. Configure GITHUB_BACKUP_TOKEN e GITHUB_BACKUP_REPO "
+                           "para restaurar o backup privado, ou coloque database.db ao lado de main.py.")
+    base = f"https://api.github.com/repos/{repo}"
+    ref = urllib.parse.quote(branch, safe="")
+    try:
+        arquivo = _http_json(f"{base}/contents/backups/ultimo-backup.zip?ref={ref}", token)
+        if arquivo["size"] > MAX_FILE_BYTES:
+            raise ValueError("O ZIP excede o limite de backup de 20 MB.")
+        if not arquivo.get("content"):
+            arquivo = _http_json(f"{base}/git/blobs/{arquivo['sha']}", token)
+        dados = base64.b64decode(arquivo["content"])
+    except urllib.error.HTTPError as erro:
+        raise RuntimeError(f"Falha ao baixar o backup (GitHub HTTP {erro.code}). Confira o token, "
+                           "o repositório, a branch e backups/ultimo-backup.zip.") from erro
+
+    with tempfile.TemporaryDirectory(dir=DATABASE.parent) as pasta:
+        copia = Path(pasta) / "database.db"
+        with zipfile.ZipFile(io.BytesIO(dados)) as pacote:
+            copia.write_bytes(pacote.read("database.db"))
+            with closing(sqlite3.connect(copia.as_uri() + "?mode=ro", uri=True)) as db:
+                tabelas = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if not {"clientes", "vendas", "configuracoes"} <= tabelas or db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise ValueError("O backup não contém um banco íntegro da loja.")
+            for item in pacote.infolist():
+                partes = item.filename.split("/")
+                if partes[:-1] not in (["transcripts"], ["utils", "transcripts"]):
+                    continue
+                nome = partes[-1]
+                if not nome.endswith(".html") or Path(nome).name != nome or "\\" in nome or ":" in nome:
+                    continue
+                destino = DATABASE.parent.joinpath(*partes)
+                if not destino.exists():
+                    destino.parent.mkdir(parents=True, exist_ok=True)
+                    temporario = Path(pasta) / "transcript.tmp"
+                    temporario.write_bytes(pacote.read(item))
+                    temporario.replace(destino)
+        copia.replace(DATABASE)
+    print("✅ Banco restaurado do backup privado do GitHub.")
+
+
 def _make_archive():
     """Usa a API de backup do SQLite, segura mesmo com escritas concorrentes."""
     if not DATABASE.is_file():
