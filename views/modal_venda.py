@@ -265,6 +265,11 @@ class RegistrarVenda(discord.ui.Modal, title="💰 Registrar Venda"):
 
             await interaction.channel.send(embed=embed_ticket)
 
+            # Atualiza o painel geral imediatamente, sem depender do ciclo de 1 minuto.
+            ranking = interaction.client.get_cog("Ranking")
+            if ranking is not None:
+                await ranking.atualizar_paineis()
+
         except Exception as e:
 
             traceback.print_exc()
