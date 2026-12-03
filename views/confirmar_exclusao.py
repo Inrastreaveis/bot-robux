@@ -61,6 +61,10 @@ class ConfirmarExclusao(discord.ui.View):
                 view=None
             )
 
+            ranking = interaction.client.get_cog("Ranking")
+            if ranking is not None:
+                await ranking.atualizar_paineis()
+
         finally:
             await db.close()
 
