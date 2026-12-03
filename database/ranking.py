@@ -19,19 +19,26 @@ def mes_anterior(hoje):
     return (hoje.replace(day=1) - timedelta(days=1)).strftime("%m/%Y")
 
 
-async def compradores_do_mes(mes):
+async def compradores(mes=None):
+    """Soma as vendas registradas por ID de usuário; sem mês, usa todo o histórico."""
+    filtro = "WHERE substr(data, 4, 7) = ?" if mes is not None else ""
+    parametros = (mes,) if mes is not None else ()
     async with aiosqlite.connect(database.DATABASE) as db:
-        cursor = await db.execute("""
+        cursor = await db.execute(f"""
             SELECT user_id, SUM(robux) AS quantidade,
                    SUM(CAST(ROUND(valor * 100) AS INTEGER)) AS centavos,
                    COUNT(*) AS compras
             FROM vendas
-            WHERE substr(data, 4, 7) = ?
+            {filtro}
             GROUP BY user_id
             ORDER BY centavos DESC, quantidade DESC, user_id ASC
             LIMIT 10
-        """, (mes,))
+        """, parametros)
         return await cursor.fetchall()
+
+
+async def compradores_do_mes(mes):
+    return await compradores(mes)
 
 
 async def paineis_salvos():
