@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from database.ranking import (
-    agora_loja, compradores_do_mes, esquecer_painel, mes_anterior,
+    agora_loja, compradores, esquecer_painel, mes_anterior,
     paineis_salvos, salvar_painel,
 )
 from utils.permissions import is_staff
@@ -16,20 +16,21 @@ from utils.permissions import is_staff
 log = logging.getLogger(__name__)
 
 
-async def montar_ranking(mes):
-    compradores = await compradores_do_mes(mes)
-    embed = discord.Embed(title=f"🏆 Top compradores • {mes}", color=discord.Color.gold())
-    if compradores:
+async def montar_ranking(mes=None):
+    resultados = await compradores(mes)
+    periodo = mes if mes is not None else "Geral"
+    embed = discord.Embed(title=f"🏆 Top compradores • {periodo}", color=discord.Color.gold(), timestamp=agora_loja())
+    if resultados:
         linhas = []
-        for posicao, (usuario, robux, centavos, compras) in enumerate(compradores, 1):
+        for posicao, (usuario, robux, centavos, compras) in enumerate(resultados, 1):
             reais, fracao = divmod(centavos, 100)
             dinheiro = f"{reais:,}".replace(",", ".") + f",{fracao:02d}"
             quantidade = f"{robux:,}".replace(",", ".")
             linhas.append(f"**{posicao}.** <@{usuario}>\n{quantidade} Robux • R$ {dinheiro} • {compras} compra(s)")
         embed.description = "\n\n".join(linhas)
     else:
-        embed.description = "Nenhuma compra registrada neste mês."
-    embed.set_footer(text="Top 10 por valor gasto")
+        embed.description = "Nenhuma compra registrada neste mês." if mes else "Nenhuma compra registrada."
+    embed.set_footer(text="Top 10 por valor gasto" if mes else "Top 10 por valor gasto • Histórico completo • Atualização a cada minuto")
     return embed
 
 
@@ -49,7 +50,7 @@ class Ranking(commands.Cog):
         canal = interaction.channel
         async with self.lock:
             paineis = dict(await paineis_salvos())
-            embed = await montar_ranking(agora_loja().strftime("%m/%Y"))
+            embed = await montar_ranking()
             try:
                 if canal.id in paineis:
                     try:
@@ -67,14 +68,17 @@ class Ranking(commands.Cog):
                 return await interaction.followup.send("Confira as permissões do bot para ver o canal, enviar mensagens e inserir links.", ephemeral=True)
         await interaction.followup.send("Painel de compradores publicado neste canal.", ephemeral=True)
 
-    @tasks.loop(minutes=5)
+    @tasks.loop(minutes=1)
     async def atualizar(self):
+        await self.atualizar_paineis()
+
+    async def atualizar_paineis(self):
         try:
             async with self.lock:
                 paineis = await paineis_salvos()
                 if not paineis:
                     return
-                embed = await montar_ranking(agora_loja().strftime("%m/%Y"))
+                embed = await montar_ranking()
                 for canal_id, mensagem_id in paineis:
                     try:
                         canal = self.bot.get_partial_messageable(canal_id)
@@ -84,14 +88,20 @@ class Ranking(commands.Cog):
                     except discord.HTTPException:
                         log.exception("Falha ao atualizar painel de ranking no canal %s", canal_id)
         except sqlite3.Error:
-            log.exception("Falha ao consultar o banco do ranking mensal")
+            log.exception("Falha ao consultar o banco do ranking")
 
     @atualizar.before_loop
     async def aguardar_discord(self):
         await self.bot.wait_until_ready()
 
-    @app_commands.command(name="ranking", description="Mostra o top de compradores do mês atual.")
+    @app_commands.command(name="ranking", description="Mostra o top de compradores de todo o histórico.")
     async def ranking(self, interaction: discord.Interaction):
+        if not await is_staff(interaction):
+            return await interaction.response.send_message("Comando reservado à equipe.", ephemeral=True)
+        await interaction.response.send_message(embed=await montar_ranking())
+
+    @app_commands.command(name="ranking_mes", description="Mostra o top de compradores do mês atual.")
+    async def ranking_mes(self, interaction: discord.Interaction):
         if not await is_staff(interaction):
             return await interaction.response.send_message("Comando reservado à equipe.", ephemeral=True)
         await interaction.response.send_message(embed=await montar_ranking(agora_loja().strftime("%m/%Y")))
