@@ -43,6 +43,10 @@ class LojaBot(commands.Bot):
         from views.avaliacao import AvaliacaoView, EstrelasView
         from views.pix import PixCopyView
 
+        from views import asas
+        asas.init()
+        self.add_view(asas.Painel())
+        self.add_view(asas.Equipe())
         self.add_view(AbrirTicket())
         self.add_view(TicketButtons())
         self.add_view(SupportTicketButtons())
