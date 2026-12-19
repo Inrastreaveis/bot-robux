@@ -390,9 +390,50 @@ class ConfigurarPixModal(discord.ui.Modal, title="Configurar chaves PIX"):
         )
 
 
+class UsoVIPModal(discord.ui.Modal, title="Gerenciar usos VIP"):
+    membro = discord.ui.TextInput(label="ID do membro no Discord", min_length=15, max_length=20)
+    usos = discord.ui.TextInput(label="Usos já feitos no mês (vazio para consultar)", required=False,
+                                placeholder="0 para zerar os usos", max_length=8)
+
+    async def on_submit(self, interaction):
+        import aiosqlite
+        from database.vip import DATABASE, mes_atual, obter_usos
+        if not somente_admin(interaction):
+            return await interaction.response.send_message("Acesso restrito.", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        uid = self.membro.value.strip()
+        valor = self.usos.value.strip()
+        if not uid.isascii() or not uid.isdigit() or not 0 < int(uid) < 2**63:
+            return await interaction.followup.send("ID inválido.", ephemeral=True)
+        uid = int(uid)
+        try:
+            membro = interaction.guild.get_member(uid) or await interaction.guild.fetch_member(uid)
+        except discord.HTTPException:
+            return await interaction.followup.send("Não consegui localizar o membro neste servidor.", ephemeral=True)
+        limite = max(0, int((await obter_configuracoes()).get("vip_uses_per_month", 2)))
+        mes = mes_atual()
+        if valor:
+            if not valor.isascii() or not valor.isdigit() or int(valor) > limite:
+                return await interaction.followup.send(f"Informe de 0 a {limite} usos.", ephemeral=True)
+            async with aiosqlite.connect(str(DATABASE)) as db:
+                await db.execute("""INSERT INTO vip_uso(user_id,mes,usos) VALUES(?,?,?)
+                    ON CONFLICT(user_id,mes) DO UPDATE SET usos=excluded.usos""", (uid,mes,int(valor)))
+                await db.commit()
+        feitos = await obter_usos(uid)
+        await interaction.followup.send(
+            f"{membro.mention} · {mes} · {feitos}/{limite} usos VIP · {max(0, limite-feitos)} restantes.",
+            ephemeral=True)
+
+
 class ConfigBotView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=300)
+
+    @discord.ui.button(label="Gerenciar usos VIP", emoji="👑", style=discord.ButtonStyle.primary, row=2)
+    async def gerenciar_vip(self, interaction, button):
+        if not somente_admin(interaction):
+            return await interaction.response.send_message("Acesso restrito.", ephemeral=True)
+        await interaction.response.send_modal(UsoVIPModal())
 
     @discord.ui.button(label="Asas Mush", emoji="🪽", row=4)
     async def asas(self, interaction, button):
