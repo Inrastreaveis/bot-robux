@@ -21,11 +21,18 @@ class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
+    @commands.Cog.listener()
+    async def on_guild_channel_delete(self, channel):
+        from views.asas import encerrar
+        if encerrar(channel.id, True):
+            await atualizar_status_ticket(channel.id, "Fechado")
+
     @app_commands.command(
         name="painel",
         description="Enviar painel de atendimento."
     )
-    async def painel(self, interaction: discord.Interaction):
+    @app_commands.choices(tipo=[app_commands.Choice(name="Robux",value="robux"),app_commands.Choice(name="Asas Mush",value="asas")])
+    async def painel(self, interaction: discord.Interaction, tipo: str = "robux"):
 
         etapa = "Iniciando comando"
 
@@ -52,6 +59,10 @@ class Tickets(commands.Cog):
                     ephemeral=True
                 )
                 return
+
+            if tipo == "asas":
+                from views.asas import publicar
+                return await publicar(interaction)
 
             # Busca configurações
             etapa = "Carregando configurações"
@@ -265,6 +276,8 @@ class Tickets(commands.Cog):
             return await interaction.response.send_message(
                 "❌ Este canal não possui um ticket no banco de dados.", ephemeral=True
             )
+        if ticket[12] == "Mush":
+            return await interaction.response.send_message("Abra um novo pedido pelo catálogo de asas.", ephemeral=True)
         if str(ticket[10]).casefold() != "fechado":
             return await interaction.response.send_message(
                 "ℹ️ Este ticket já está aberto.", ephemeral=True
