@@ -230,3 +230,8 @@ class AbrirTicket(discord.ui.View):
     ):
         await interaction.response.send_modal(VerificarRobloxModal())
 
+    @discord.ui.button(label="Entrar nas comunidades", emoji="👥", style=discord.ButtonStyle.success,
+                       custom_id="campany:abrir_comunidades", row=1)
+    async def comunidades(self, interaction, button):
+        from views.verificar_roblox import guia_robux, Comunidades
+        await interaction.response.send_message(embed=guia_robux(), view=Comunidades(), ephemeral=True)
